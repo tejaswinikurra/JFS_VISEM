@@ -1,198 +1,141 @@
 <!DOCTYPE html>
 <html>
-  <head>
-    <title>Timetable Viewer</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<head>
+  <title>Timetable Viewer</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 
-    <style>
-      table {
-        width: 80%;
-        border-collapse: collapse;
-        margin: 20px 0;
-      }
-      th,
-      td {
-        border: 1px solid black;
-        padding: 8px;
-        text-align: center;
-      }
-      th {
-        background: lightblue;
-      }
-      .batch-title {
-        font-weight: bold;
-        font-size: 20px;
-        margin-top: 30px;
-      }
-    </style>
-  </head>
+  <style>
+    table {
+      width: 80%;
+      border-collapse: collapse;
+      margin: 20px 0;
+    }
+    th, td {
+      border: 1px solid black;
+      padding: 8px;
+      text-align: center;
+    }
+    th {
+      background: lightblue;
+    }
+    .batch-title {
+      font-weight: bold;
+      font-size: 20px;
+      margin-top: 30px;
+    }
+    .highlight {
+      color: red;
+      font-weight: bold;
+    }
+  </style>
+</head>
 
-  <body>
-    <h2>Upload CSV File</h2>
-    <input type="file" id="csvFile" accept=".csv" />
+<body>
 
-    <h3>Faculty-wise Timetable (Optional)</h3>
-    <select id="facultySelect">
-      <option value="">-- All Batches (Default) --</option>
-    </select>
-    <button onclick="handleView()">View</button>
+<h2>Upload CSV File</h2>
+<input type="file" id="csvFile" accept=".csv">
 
-    <div id="tables"></div>
+<h3>Faculty-wise Timetable</h3>
+<select id="facultySelect">
+  <option value="">-- Select Faculty --</option>
+</select>
+<button onclick="handleView()">View</button>
 
-    <script>
-      let originalData = [];
+<div id="tables"></div>
 
-      document
-        .getElementById("csvFile")
-        .addEventListener("change", function () {
-          Papa.parse(this.files[0], {
-            header: true,
-            skipEmptyLines: true,
-            complete: function (result) {
-              originalData = result.data;
-              populateFacultyDropdown(result.data);
-              processBatchWise(result.data); // default view
-            },
-          });
-        });
+<script>
+let originalData = [];
 
-      function populateFacultyDropdown(data) {
-        const facultySet = new Set();
-        const select = document.getElementById("facultySelect");
-        select.innerHTML = `<option value="">-- All Batches (Default) --</option>`;
+document.getElementById("csvFile").addEventListener("change", function () {
+  Papa.parse(this.files[0], {
+    header: true,
+    skipEmptyLines: true,
+    complete: function (result) {
+      originalData = result.data;
+      populateFacultyDropdown(result.data);
+    }
+  });
+});
 
-        data.forEach((row) => {
-          if (row["FACULTY"]) {
-            facultySet.add(row["FACULTY"].trim());
-          }
-        });
+function populateFacultyDropdown(data) {
+  const select = document.getElementById("facultySelect");
+  const facultySet = new Set();
 
-        facultySet.forEach((faculty) => {
-          const option = document.createElement("option");
-          option.value = faculty;
-          option.textContent = faculty;
-          select.appendChild(option);
-        });
-      }
+  select.innerHTML = `<option value="">-- Select Faculty --</option>`;
 
-      function handleView() {
-        const faculty = document.getElementById("facultySelect").value;
-        if (faculty === "") {
-          processBatchWise(originalData); // original behavior
-        } else {
-          showFacultyTimetable(faculty);
-        }
-      }
+  data.forEach(row => {
+    if (row.FACULTY) facultySet.add(row.FACULTY.trim());
+  });
 
-      /* -------------------- BATCH-WISE (ORIGINAL) -------------------- */
+  facultySet.forEach(f => {
+    const opt = document.createElement("option");
+    opt.value = f;
+    opt.textContent = f;
+    select.appendChild(opt);
+  });
+}
 
-      function processBatchWise(data) {
-        const timetable = {};
+function handleView() {
+  const faculty = document.getElementById("facultySelect").value;
+  if (!faculty) return alert("Please select a faculty");
+  showFacultyTimetable(faculty);
+}
 
-        data.forEach((row) => {
-          const batch = row["BATCH"];
-          const day = row["DAY"];
-          const session = row["SESSION"];
-          const course = row["COURSE"];
-          const room = row["ROOM"];
-          const faculty = row["FACULTY"];
+function showFacultyTimetable(faculty) {
+  const days = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
+  const timetable = {};
+  days.forEach(d => timetable[d] = { FN: [], AN: [] });
 
-          if (!batch || !day || !session) return;
+  originalData.forEach(row => {
+    if (row.FACULTY?.trim() === faculty) {
+      let batch = row.BATCH?.trim();
 
-          timetable[batch] ??= {};
-          timetable[batch][day] ??= { FN: "", AN: "" };
-
-          timetable[batch][day][
-            session
-          ] = `${course}<br>Room: ${room}<br>Faculty: ${faculty}`;
-        });
-
-        buildBatchTables(timetable);
+      if (batch && batch.toUpperCase().includes("VI-SU-B2")) {
+        batch = `<span class="highlight">${batch}</span>`;
       }
 
-      function buildBatchTables(timetable) {
-        const container = document.getElementById("tables");
-        container.innerHTML = "";
+      timetable[row.DAY][row.SESSION].push(
+        `${batch} (${row.COURSE})`
+      );
+    }
+  });
 
-        const days = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
+  buildFacultyTable(faculty, timetable);
+}
 
-        for (const batch in timetable) {
-          const title = document.createElement("div");
-          title.className = "batch-title";
-          title.innerText = `Batch: ${batch}`;
+function buildFacultyTable(faculty, timetable) {
+  const container = document.getElementById("tables");
+  container.innerHTML = "";
 
-          const table = document.createElement("table");
+  const title = document.createElement("h3");
+  title.innerText = `Faculty Timetable: ${faculty}`;
 
-          let html =
-            "<tr><th>DAY</th><th>FN</th><th rowspan=7>L<br>U<br>N<br>C<br>H</th><th>AN</th></tr>";
+  const table = document.createElement("table");
 
-          days.forEach((day) => {
-            html += `
-              <tr>
-                <td>${day}</td>
-                <td>${timetable[batch][day]?.FN || ""}</td>
-                <td>${timetable[batch][day]?.AN || ""}</td>
-              </tr>
-            `;
-          });
+  let html = `
+    <tr>
+      <th>DAY</th>
+      <th>FN</th>
+      <th rowspan="7">L<br>U<br>N<br>C<br>H</th>
+      <th>AN</th>
+    </tr>
+  `;
 
-          table.innerHTML = html;
-          container.appendChild(title);
-          container.appendChild(table);
-        }
-      }
+  for (const day in timetable) {
+    html += `
+      <tr>
+        <td>${day}</td>
+        <td>${timetable[day].FN.join("<br>")}</td>
+        <td>${timetable[day].AN.join("<br>")}</td>
+      </tr>
+    `;
+  }
 
-      /* -------------------- FACULTY-WISE (SINGLE TABLE) -------------------- */
-      
+  table.innerHTML = html;
+  container.appendChild(title);
+  container.appendChild(table);
+}
+</script>
 
-      function showFacultyTimetable(faculty) {
-        const days = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
-        const timetable = {};
-        days.forEach((d) => (timetable[d] = { FN: [], AN: [] }));
-
-        originalData.forEach((row) => {
-          if (row["FACULTY"]?.trim() === faculty) {
-            timetable[row["DAY"]][row["SESSION"]].push(
-              `${row["BATCH"]} (${row["COURSE"]})`
-            );
-          }
-        });
-
-        buildFacultyTable(faculty, timetable);
-      }
-
-      function buildFacultyTable(faculty, timetable) {
-        const container = document.getElementById("tables");
-        container.innerHTML = "";
-
-        const title = document.createElement("h3");
-        title.innerText = `Faculty Timetable: ${faculty}`;
-
-        const table = document.createElement("table");
-
-        let html = `
-          <tr>
-            <th>DAY</th>
-            <th>FN</th>
-            <th rowspan="7">L<br>U<br>N<br>C<br>H</th>
-            <th>AN</th>
-          </tr>
-        `;
-
-        for (const day in timetable) {
-          html += `
-            <tr>
-              <td>${day}</td>
-              <td>${timetable[day].FN.join("<br>")}</td>
-              <td>${timetable[day].AN.join("<br>")}</td>
-            </tr>
-          `;
-        }
-
-        table.innerHTML = html;
-        container.appendChild(title);
-        container.appendChild(table);
-      }
-    </script>
-  </body>
+</body>
 </html>
